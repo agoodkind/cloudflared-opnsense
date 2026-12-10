@@ -27,7 +27,7 @@ jobs:
       revision: ${{ steps.check.outputs.revision }}
       source_commit: ${{ steps.check.outputs.source_commit }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
@@ -46,7 +46,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
@@ -96,10 +96,10 @@ jobs:
     needs: [check, test, builder]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
       - name: Build in FreeBSD VM
-        uses: vmactions/freebsd-vm@v1.5.4
+        uses: vmactions/freebsd-vm@v1
         with:
           release: "14.2"
           usesh: true
@@ -154,7 +154,7 @@ jobs:
             done
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-build
           path: pkg-repo-build
@@ -174,7 +174,7 @@ jobs:
       SOURCE_COMMIT: ${{ needs.check.outputs.source_commit }}
       RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           token: ${{ github.token }}
           fetch-depth: 0
@@ -184,7 +184,7 @@ jobs:
           go-version-file: builder/go.mod
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v8.0.1
+        uses: actions/download-artifact@v8
         with:
           name: pkg-build
           path: _artifact
@@ -237,7 +237,7 @@ jobs:
       REVISION: ${{ needs.check.outputs.revision }}
       SOURCE_COMMIT: ${{ needs.check.outputs.source_commit }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
         with:
           token: ${{ github.token }}
           fetch-depth: 0
@@ -247,7 +247,7 @@ jobs:
           go-version-file: builder/go.mod
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v8.0.1
+        uses: actions/download-artifact@v8
         with:
           name: pkg-build
           path: _artifact
