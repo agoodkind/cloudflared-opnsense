@@ -1,4 +1,5 @@
-# golangci-lint: generated_at=2026-11-10T07:10:08Z
+# golangci-lint: generated_at=2026-12-10T04:56:00Z
+patches.go:69:13: main.patchManifestTOML is missing fields SchemaVersion, Patches (exhaustruct_v5)	# golangci-lint:first_added=2026-12-10T04:56:00Z last_seen=2026-12-10T04:56:00Z
 build_pkg.go:111:10: do not define dynamic errors, use wrapped static errors instead: "errors.New(\"build failed: cloudflared binary not found after gmake\")" (err113)	# golangci-lint:first_added=2026-11-08T23:25:20Z last_seen=2026-11-10T07:10:08Z
 build_pkg.go:681:3: return with no blank line before (nlreturn)	# golangci-lint:first_added=2026-11-08T23:25:20Z last_seen=2026-11-10T07:10:08Z
 build_pkg.go:253:10: do not define dynamic errors, use wrapped static errors instead: "fmt.Errorf(\"binary package not found: %s\", pkgFile)" (err113)	# golangci-lint:first_added=2026-11-08T23:25:20Z last_seen=2026-11-10T07:10:08Z
