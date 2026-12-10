@@ -2,7 +2,7 @@ module goodkind.io/cloudflared-builder
 
 go 1.26.5
 
-toolchain go1.27.3
+toolchain go1.27.5
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
