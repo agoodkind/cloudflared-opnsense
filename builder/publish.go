@@ -704,14 +704,26 @@ func writeGitHubOutput(key, value string) {
 		return
 	}
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
+	outputRoot, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		logf(fmt.Sprintf("WARNING: could not open GITHUB_OUTPUT directory: %v", err))
+		return
+	}
+
+	defer func() { _ = outputRoot.Close() }()
+
+	outputFile, err := outputRoot.OpenFile(
+		filepath.Base(path),
+		os.O_APPEND|os.O_WRONLY|os.O_CREATE,
+		0o600,
+	)
 	if err != nil {
 		logf(fmt.Sprintf("WARNING: could not write GITHUB_OUTPUT: %v", err))
 		return
 	}
 
-	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(key + "=" + value + "\n"); err != nil {
+	defer func() { _ = outputFile.Close() }()
+	if _, err := outputFile.WriteString(key + "=" + value + "\n"); err != nil {
 		logf(fmt.Sprintf("WARNING: could not write GITHUB_OUTPUT: %v", err))
 	}
 }
