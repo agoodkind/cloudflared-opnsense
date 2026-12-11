@@ -57,35 +57,17 @@ jobs:
           path: _artifact
 
       - name: Build the publisher
-        run: |
-          mkdir -p "${GITHUB_WORKSPACE}/dist"
-          cd builder && go build -trimpath -buildvcs=false -o "${GITHUB_WORKSPACE}/dist/cloudflared-builder" .
+        working-directory: builder
+        run: go build -trimpath -buildvcs=false -o "${GITHUB_WORKSPACE}/dist/cloudflared-builder" .
 
       - name: Decide whether publish is needed
         id: publish_decision
-        run: |
-          dist/cloudflared-builder \
-            -version "${VERSION}" \
-            -source-commit "${SOURCE_COMMIT}" \
-            -revision "${REVISION}" \
-            -repo-dir "${GITHUB_WORKSPACE}" \
-            -pkg-repo-dir _artifact \
-            -release-only="${RELEASE_ONLY}" \
-            -check-only publish
+        run: dist/cloudflared-builder -version "${VERSION}" -source-commit "${SOURCE_COMMIT}" -revision "${REVISION}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir _artifact -release-only="${RELEASE_ONLY}" -check-only publish
 
       - name: Skip publish
         if: steps.publish_decision.outputs.should_publish != 'true'
-        run: |
-          echo "Skipping publish: ${{ steps.publish_decision.outputs.publish_reason }}"
+        run: 'echo "Skipping publish: ${{ steps.publish_decision.outputs.publish_reason }}"'
 
       - name: Publish packages
         if: steps.publish_decision.outputs.should_publish == 'true'
-        run: |
-          dist/cloudflared-builder \
-            -version "${VERSION}" \
-            -source-commit "${SOURCE_COMMIT}" \
-            -revision "${REVISION}" \
-            -repo-dir "${GITHUB_WORKSPACE}" \
-            -pkg-repo-dir _artifact \
-            -release-only="${RELEASE_ONLY}" \
-            publish
+        run: dist/cloudflared-builder -version "${VERSION}" -source-commit "${SOURCE_COMMIT}" -revision "${REVISION}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir _artifact -release-only="${RELEASE_ONLY}" publish

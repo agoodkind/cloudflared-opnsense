@@ -32,14 +32,17 @@ jobs:
         run: go test -race -count=1 ./...
 
       - name: Cross-compile cloudflared-configd for FreeBSD
-        run: |
-          GOOS=freebsd GOARCH=amd64 \
-            go build -trimpath -buildvcs=false ./cmd/cloudflared-configd
+        env:
+          GOOS: freebsd
+          GOARCH: amd64
+        run: go build -trimpath -buildvcs=false ./cmd/cloudflared-configd
 
       - name: Cross-compile cloudflared-builder for FreeBSD
-        run: |
-          cd builder && GOOS=freebsd GOARCH=amd64 \
-            go build -trimpath -buildvcs=false -o /dev/null .
+        working-directory: builder
+        env:
+          GOOS: freebsd
+          GOARCH: amd64
+        run: go build -trimpath -buildvcs=false -o /dev/null .
 
   root-govulncheck:
     name: Advisory / Root Govulncheck
@@ -99,32 +102,9 @@ jobs:
           path: _artifact
 
       - name: Build the publisher
-        run: |
-          mkdir -p "${GITHUB_WORKSPACE}/dist"
-          cd builder && go build -trimpath -buildvcs=false -o "${GITHUB_WORKSPACE}/dist/cloudflared-builder" .
-
-      - name: Check R2 credentials are present
-        id: creds
-        # Fork PRs do not receive secrets, so the token is empty there. Same-repo
-        # and Dependabot PRs do, so the round-trip runs and catches publish
-        # breakage before merge.
-        run: |
-          if [[ -n "${CLOUDFLARE_API_TOKEN}" && -n "${CF_ACCOUNT_ID}" ]]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "R2 credentials are not available (likely a fork PR); skipping preview publish."
-          fi
+        working-directory: builder
+        run: go build -trimpath -buildvcs=false -o "${GITHUB_WORKSPACE}/dist/cloudflared-builder" .
 
       - name: Preview-publish round-trip to R2
-        if: steps.creds.outputs.available == 'true'
-        run: |
-          dist/cloudflared-builder \
-            -version "${VERSION}" \
-            -source-commit "${SOURCE_COMMIT}" \
-            -revision "${REVISION}" \
-            -repo-dir "${GITHUB_WORKSPACE}" \
-            -pkg-repo-dir _artifact \
-            -preview \
-            -preview-prefix "previews/pr-${{ github.event.pull_request.number }}" \
-            publish
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: dist/cloudflared-builder -version "${VERSION}" -source-commit "${SOURCE_COMMIT}" -revision "${REVISION}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir _artifact -preview -preview-prefix "previews/pr-${{ github.event.pull_request.number }}" publish
