@@ -1,0 +1,91 @@
+name: Release FreeBSD packages
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Cloudflare version to publish as download-only packages (leave blank for latest)"
+        required: false
+        type: string
+
+concurrency:
+  group: cloudflared-opnsense-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    uses: ./.github/workflows/_build-packages.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ inputs.version }}
+      release_only: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
+
+  publish:
+    needs: [package]
+    runs-on: ubuntu-latest
+    env:
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.package.outputs.version }}
+      REVISION: ${{ needs.package.outputs.revision }}
+      SOURCE_COMMIT: ${{ needs.package.outputs.source_commit }}
+      RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ github.token }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: builder/go.mod
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-build
+          path: _artifact
+
+      - name: Build the publisher
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          cd builder && go build -trimpath -buildvcs=false -o "${GITHUB_WORKSPACE}/dist/cloudflared-builder" .
+
+      - name: Decide whether publish is needed
+        id: publish_decision
+        run: |
+          dist/cloudflared-builder \
+            -version "${VERSION}" \
+            -source-commit "${SOURCE_COMMIT}" \
+            -revision "${REVISION}" \
+            -repo-dir "${GITHUB_WORKSPACE}" \
+            -pkg-repo-dir _artifact \
+            -release-only="${RELEASE_ONLY}" \
+            -check-only publish
+
+      - name: Skip publish
+        if: steps.publish_decision.outputs.should_publish != 'true'
+        run: |
+          echo "Skipping publish: ${{ steps.publish_decision.outputs.publish_reason }}"
+
+      - name: Publish packages
+        if: steps.publish_decision.outputs.should_publish == 'true'
+        run: |
+          dist/cloudflared-builder \
+            -version "${VERSION}" \
+            -source-commit "${SOURCE_COMMIT}" \
+            -revision "${REVISION}" \
+            -repo-dir "${GITHUB_WORKSPACE}" \
+            -pkg-repo-dir _artifact \
+            -release-only="${RELEASE_ONLY}" \
+            publish
