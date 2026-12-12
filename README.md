@@ -59,17 +59,18 @@ management.
 
 ## Build and publish packages
 
-GitHub Actions checks for new upstream `cloudflared` releases every six hours,
-on pushes to `main`, and when manually dispatched. Pull requests run the build
-and a temporary R2 upload, readback, and cleanup when repository credentials
-are available. Pull requests never create releases or publish production
+The `CI` workflow verifies both Go modules on pushes to `main` and on pull
+requests. On pull requests, it calls the shared package workflow to build the
+FreeBSD packages and runs a temporary upload, readback, and cleanup in
+Cloudflare R2. Pull requests do not create GitHub releases or publish production
 objects.
 
-The workflow verifies both Go modules, builds the FreeBSD packages in its
-configured VM, and generates package repository metadata. On non-pull-request
-runs, it compares each newly built package with the latest release for the same
-upstream version. It publishes to Cloudflare R2 and creates a GitHub release
-only when a package is new or its installed content changed.
+The `Release FreeBSD packages` workflow runs on pushes to `main` and every six
+hours on a schedule. It calls the shared package workflow to build the FreeBSD
+packages and package repository metadata in a FreeBSD VM, then compares each
+built package with the latest release for the same upstream version. It
+publishes to Cloudflare R2 and creates a GitHub release only when a package is
+new or its installed content changed.
 
 Each release contains `cloudflared-<version>.pkg` and
 `os-cloudflared-<version>_<revision>.pkg`.
@@ -79,16 +80,6 @@ on any OPNsense release regardless of its FreeBSD base.
 
 The publish job requires `CF_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. GitHub
 releases use tags in the form `<cloudflared-version>-freebsd-r<revision>`.
-
-## Publish an older version
-
-Run the **Build FreeBSD packages** workflow manually and enter the Cloudflare
-release tag in **version**, such as `2026.9.2`. The workflow builds that version
-and publishes downloadable GitHub release packages without changing the
-OPNsense update catalog or GitHub's latest release.
-
-Leave **version** blank to use the normal publishing process for the latest
-Cloudflare release. Scheduled builds also use the latest release.
 
 ## Troubleshoot delivery
 
@@ -112,4 +103,11 @@ stored in this repository. Check its configured URL there before querying
   rc.d integration.
 - `builder` builds `cloudflared`, creates the two FreeBSD packages, generates
   repository metadata, and publishes release artifacts.
-- `.github/workflows/build.yml` defines the build, preview, and publish flow.
+- `.github/workflows/ci.yml` verifies both Go modules and runs pull request
+  preview builds and R2 round-trip checks.
+- `.github/workflows/publish.yml` runs scheduled and `main` branch builds and
+  publishes releases to Cloudflare R2 and GitHub Releases.
+- `.github/workflows/_build-packages.yml` plans package versions and builds the
+  FreeBSD packages and repository metadata in a FreeBSD VM.
+- `.github/workflows/_publish-packages.yml` verifies build provenance and
+  publishes built packages to Cloudflare R2 and GitHub Releases.

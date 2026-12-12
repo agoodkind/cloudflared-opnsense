@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: cloudflared-opnsense-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Root module vet
+        run: go vet ./...
+
+      - name: Root module test
+        run: go test -race -count=1 ./...
+
+      - name: Cross-compile cloudflared-configd for FreeBSD
+        env:
+          GOOS: freebsd
+          GOARCH: amd64
+        run: go build -trimpath -buildvcs=false ./cmd/cloudflared-configd
+
+      - name: Cross-compile cloudflared-builder for FreeBSD
+        working-directory: builder
+        env:
+          GOOS: freebsd
+          GOARCH: amd64
+        run: go build -trimpath -buildvcs=false -o /dev/null .
+
+  builder:
+    uses: agoodkind/go-makefile/.github/workflows/_ci.yml@main
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    with:
+      go_version_file: builder/go.mod
+      working_directory: builder
+
+  package:
+    if: github.event_name == 'pull_request'
+    needs: [test, builder]
+    uses: ./.github/workflows/_build-packages.yml
+    permissions:
+      contents: read
+
+  preview-publish:
+    needs: [package]
+    uses: ./.github/workflows/_publish-packages.yml
+    permissions:
+      contents: read
+    with:
+      preview_prefix: previews/pr-${{ github.event.pull_request.number }}
+    secrets: inherit

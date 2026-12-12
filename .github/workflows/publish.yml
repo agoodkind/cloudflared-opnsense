@@ -1,0 +1,28 @@
+name: Release FreeBSD packages
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 */6 * * *"
+
+concurrency:
+  group: cloudflared-opnsense-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    uses: ./.github/workflows/_build-packages.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [package]
+    uses: ./.github/workflows/_publish-packages.yml
+    permissions:
+      contents: write
+    secrets: inherit

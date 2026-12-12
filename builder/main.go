@@ -4,13 +4,14 @@
 //
 // Subcommands:
 //
-//	check    Report latest GitHub version vs last-built version and exit 0
-//	         if a build is needed, 1 if already up-to-date.
-//	build    Clone cloudflared at <version>, apply declared patches, compile.
-//	package  Create pkg(8) packages for the binary and the OPNsense plugin.
-//	repo     Re-generate the pkg repository index (packagesite.*).
-//	publish  Commit updated metadata and push; optionally create GitHub release.
-//	run      check → build → package → repo → publish (one-shot pipeline).
+//	check          Report latest GitHub version vs last-built version and exit 0
+//	               if a build is needed, 1 if already up-to-date.
+//	build          Clone cloudflared at <version>, apply declared patches, compile.
+//	build-packages Prepare directories, build configd and cloudflared, test, and package.
+//	package        Create pkg(8) packages for the binary and the OPNsense plugin.
+//	repo           Re-generate the pkg repository index (packagesite.*).
+//	publish        Commit updated metadata and push; optionally create GitHub release.
+//	run            check → build → package → repo → publish (one-shot pipeline).
 //
 // Flags common to all commands:
 //
@@ -23,9 +24,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	iofs "io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -33,7 +36,8 @@ import (
 // ---- state files -----------------------------------------------------------
 
 const (
-	pluginName = "os-cloudflared"
+	pluginName     = "os-cloudflared"
+	goToolchainEnv = "GOTOOLCHAIN"
 )
 
 var (
@@ -53,13 +57,14 @@ var (
 type command string
 
 const (
-	commandCheck   command = "check"
-	commandPlan    command = "plan"
-	commandBuild   command = "build"
-	commandPackage command = "package"
-	commandRepo    command = "repo"
-	commandPublish command = "publish"
-	commandRun     command = "run"
+	commandCheck         command = "check"
+	commandPlan          command = "plan"
+	commandBuild         command = "build"
+	commandBuildPackages command = "build-packages"
+	commandPackage       command = "package"
+	commandRepo          command = "repo"
+	commandPublish       command = "publish"
+	commandRun           command = "run"
 )
 
 func main() {
@@ -114,33 +119,39 @@ func main() {
 		previewPrefix: *previewPrefix,
 	}
 
-	// Override package-level path vars from flags so all functions
-	// pick up CI-supplied directories without needing cfg threading.
-	workDir = *workDirFlag
-	pkgRepoDir = *pkgRepoDirFlag
+	// Override package-level path vars from flags and command defaults so all
+	// functions pick up CI-supplied or default directories without cfg threading.
+	explicitFlags := map[string]bool{}
+	fs.Visit(func(fl *flag.Flag) {
+		explicitFlags[fl.Name] = true
+	})
 
-	var err error
-	if cfg.releaseOnly && command(args[0]) != commandPublish && command(args[0]) != commandPlan {
-		fmt.Fprintln(os.Stderr, "-release-only requires the plan or publish command")
+	cmd := command(args[0])
+
+	err := validateCommandFlags(cmd, cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
-	switch command(args[0]) {
-	case commandCheck:
-		err = cmdCheck(cfg)
-	case commandPlan:
-		err = cmdPlan(cfg)
-	case commandBuild:
-		err = cmdBuild(cfg)
-	case commandPackage:
-		err = cmdPackage(cfg)
-	case commandRepo:
-		err = cmdRepo(cfg)
-	case commandPublish:
-		err = cmdPublish(cfg)
-	case commandRun:
-		err = cmdRun(cfg)
-	default:
+	workDir, pkgRepoDir = resolveCommandDirs(
+		cmd,
+		cfg.repoDir,
+		*workDirFlag,
+		explicitFlags["work-dir"],
+		*pkgRepoDirFlag,
+		explicitFlags["pkg-repo-dir"],
+	)
+
+	err = applyBuildPlanIfNeeded(cmd, cfg)
+	if err != nil {
+		slog.Error("load build plan failed", "err", err, "command", cmd)
+		fmt.Fprintf(os.Stderr, "cloudflared-builder %s: %v\n", cmd, err)
+		os.Exit(1)
+	}
+
+	err = dispatchCommand(cmd, cfg)
+	if errors.Is(err, errUnknownCommand) {
 		printUsage()
 		os.Exit(1)
 	}
@@ -158,6 +169,80 @@ func main() {
 	}
 }
 
+var (
+	errUnknownCommand     = errors.New("unknown command")
+	errReleaseOnlyCommand = errors.New("-release-only requires the plan or publish command")
+)
+
+func validateCommandFlags(cmd command, cfg *config) error {
+	if cfg.releaseOnly && cmd != commandPublish && cmd != commandPlan {
+		return errReleaseOnlyCommand
+	}
+
+	if cmd == commandPublish {
+		return cfg.validatePublishFlags()
+	}
+
+	return nil
+}
+
+func dispatchCommand(cmd command, cfg *config) error {
+	switch cmd {
+	case commandCheck:
+		return cmdCheck(cfg)
+	case commandPlan:
+		return cmdPlan(cfg)
+	case commandBuild:
+		return cmdBuild(cfg)
+	case commandBuildPackages:
+		return cmdBuildPackages(cfg)
+	case commandPackage:
+		return cmdPackage(cfg)
+	case commandRepo:
+		return cmdRepo(cfg)
+	case commandPublish:
+		return cmdPublish(cfg)
+	case commandRun:
+		return cmdRun(cfg)
+	default:
+		err := fmt.Errorf("%w: %s", errUnknownCommand, cmd)
+		slog.Error("unknown command", "err", err, "command", cmd)
+
+		return err
+	}
+}
+
+func resolveCommandDirs(
+	cmd command,
+	repoDir string,
+	explicitWorkDir string,
+	workDirSet bool,
+	explicitPkgRepoDir string,
+	pkgRepoDirSet bool,
+) (string, string) {
+	resolvedWorkDir := explicitWorkDir
+	resolvedPkgRepoDir := explicitPkgRepoDir
+
+	switch cmd {
+	case commandBuildPackages:
+		if !workDirSet {
+			resolvedWorkDir = filepath.Join(repoDir, ".cache", "cf-build")
+		}
+
+		if !pkgRepoDirSet {
+			resolvedPkgRepoDir = filepath.Join(repoDir, "pkg-repo-build")
+		}
+	case commandPublish:
+		if !pkgRepoDirSet {
+			resolvedPkgRepoDir = filepath.Join(repoDir, "pkg-repo-build")
+		}
+	case commandCheck, commandPlan, commandBuild, commandPackage, commandRepo, commandRun:
+		return resolvedWorkDir, resolvedPkgRepoDir
+	}
+
+	return resolvedWorkDir, resolvedPkgRepoDir
+}
+
 // errUpToDate is returned by cmdCheck when the latest upstream version is
 // already built. main translates it into a non-failure exit code so the
 // [os.Exit] stays in main rather than in a command function.
@@ -168,33 +253,60 @@ func printUsage() {
 		os.Stderr,
 		"usage: cloudflared-builder [-force] [-version v] [-source-commit sha] [-revision n] [-repo-dir d]"+
 			" [-check-only] [-release-only] [-preview] [-preview-prefix p]"+
-			" <check|plan|build|package|repo|publish|run>",
+			" <check|plan|build|build-packages|package|repo|publish|run>",
 	)
 }
 
+const maxRepoDirLookupDepth = 6
+
 func autoRepoDir() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return "."
+	workingDir, err := os.Getwd()
+	if err == nil {
+		if dir, ok := lookupRepoDir(workingDir); ok {
+			return dir
+		}
 	}
 
-	return findRepoDir(filepath.Dir(exe))
+	exe, err := os.Executable()
+	if err == nil {
+		if dir, ok := lookupRepoDir(filepath.Dir(exe)); ok {
+			return dir
+		}
+	}
+
+	if workspace := os.Getenv("GITHUB_WORKSPACE"); workspace != "" {
+		if dir, ok := lookupRepoDir(workspace); ok {
+			return dir
+		}
+	}
+
+	return "."
 }
 
 func findRepoDir(startDir string) string {
+	dir, ok := lookupRepoDir(startDir)
+	if !ok {
+		return "."
+	}
+
+	return dir
+}
+
+func lookupRepoDir(startDir string) (string, bool) {
 	dir := startDir
 
-	for range 6 {
-		_, rootModuleErr := os.Stat(filepath.Join(dir, "go.mod"))
-		_, builderModuleErr := os.Stat(filepath.Join(dir, "builder", "go.mod"))
+	for range maxRepoDirLookupDepth {
+		dirFS := os.DirFS(dir)
+		_, rootModuleErr := iofs.Stat(dirFS, "go.mod")
+		_, builderModuleErr := iofs.Stat(dirFS, "builder/go.mod")
 		if rootModuleErr == nil && builderModuleErr == nil {
-			return dir
+			return dir, true
 		}
 
 		dir = filepath.Dir(dir)
 	}
 
-	return "."
+	return "", false
 }
 
 // ---- config ----------------------------------------------------------------
@@ -299,6 +411,106 @@ func cmdBuild(cfg *config) error {
 	}
 
 	return buildCloudflared(v, cfg.sourceCommit, cfg.repoDir)
+}
+
+func cmdBuildPackages(cfg *config) error {
+	slog.Info(
+		"building FreeBSD packages",
+		"repo_dir",
+		cfg.repoDir,
+		"work_dir",
+		workDir,
+		"pkg_repo_dir",
+		pkgRepoDir,
+	)
+
+	if err := os.Setenv(goToolchainEnv, runtime.Version()); err != nil {
+		slog.Error("set go toolchain failed", "err", err)
+		return fmt.Errorf("set %s: %w", goToolchainEnv, err)
+	}
+
+	if err := runCmd(
+		"",
+		"git",
+		"config",
+		"--global",
+		"--add",
+		"safe.directory",
+		cfg.repoDir,
+	); err != nil {
+		return err
+	}
+
+	if err := prepareBuildPackageDirs(cfg.repoDir); err != nil {
+		return err
+	}
+
+	if err := runCmd(
+		cfg.repoDir,
+		"go",
+		"build",
+		"-trimpath",
+		"-buildvcs=false",
+		"-o",
+		filepath.Join(cfg.repoDir, "dist", "cloudflared-configd"),
+		"./cmd/cloudflared-configd",
+	); err != nil {
+		return err
+	}
+
+	if err := cmdBuild(cfg); err != nil {
+		return err
+	}
+
+	if err := runCmd(
+		filepath.Join(workDir, "cloudflared"),
+		"go",
+		"test",
+		"-count=1",
+		"-v",
+		"./diagnostic/...",
+	); err != nil {
+		return err
+	}
+
+	if err := cmdPackage(cfg); err != nil {
+		return err
+	}
+
+	return cmdRepo(cfg)
+}
+
+func prepareBuildPackageDirs(repoDir string) error {
+	slog.Info(
+		"preparing build package directories",
+		"repo_dir",
+		repoDir,
+		"work_dir",
+		workDir,
+		"pkg_repo_dir",
+		pkgRepoDir,
+	)
+
+	for _, dir := range []string{workDir, pkgRepoDir} {
+		if err := os.RemoveAll(dir); err != nil {
+			slog.Error("remove build dir failed", "err", err, "path", dir)
+			return fmt.Errorf("remove %s: %w", dir, err)
+		}
+	}
+
+	dirs := []string{
+		workDir,
+		filepath.Join(pkgRepoDir, "All"),
+		filepath.Join(repoDir, "dist"),
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			slog.Error("create build dir failed", "err", err, "path", dir)
+			return fmt.Errorf("mkdir %s: %w", dir, err)
+		}
+	}
+
+	return nil
 }
 
 func cmdPackage(cfg *config) error {

@@ -3,6 +3,9 @@
 /cloudflared-*
 package/
 .make/
+/build-plan.json
+/pkg-repo-build/
+/.cache/
 
 # Do not ignore cmd/ source directories
 !cmd/

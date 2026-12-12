@@ -1,0 +1,55 @@
+name: Build FreeBSD packages
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: builder/go.mod
+
+      - name: Decide version and revision
+        id: check
+        working-directory: builder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run . plan
+
+      - name: Upload build plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkg-plan
+          path: build-plan.json
+
+  build:
+    needs: [check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-plan
+
+      - name: Build in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          prepare: |
+            pkg upgrade -y
+            pkg install -y go gmake git
+          run: GOTOOLCHAIN=auto go run -C builder -buildvcs=false . build-packages
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkg-build
+          path: pkg-repo-build
