@@ -46,8 +46,6 @@ jobs:
       - name: Build in FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
-          release: "14.2"
-          usesh: true
           prepare: |
             pkg upgrade -y
             pkg install -y go gmake git
