@@ -684,6 +684,63 @@ func TestCmdPublishPreviewBypassesProductionDecision(t *testing.T) {
 	}
 }
 
+func TestPrepareBuildPackageDirsCleansAndCreatesDirectories(t *testing.T) {
+	tempDir := t.TempDir()
+	origWorkDir := workDir
+	origPkgRepoDir := pkgRepoDir
+	workDir = filepath.Join(tempDir, "work")
+	pkgRepoDir = filepath.Join(tempDir, "pkg-repo")
+	repoDir := filepath.Join(tempDir, "repo")
+	t.Cleanup(func() {
+		workDir = origWorkDir
+		pkgRepoDir = origPkgRepoDir
+	})
+
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(pkgRepoDir, "All"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	staleWorkFile := filepath.Join(workDir, "stale.txt")
+	if err := os.WriteFile(staleWorkFile, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stalePkgFile := filepath.Join(pkgRepoDir, "All", "stale.pkg")
+	if err := os.WriteFile(stalePkgFile, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := prepareBuildPackageDirs(repoDir); err != nil {
+		t.Fatalf("prepareBuildPackageDirs: %v", err)
+	}
+
+	for _, stalePath := range []string{staleWorkFile, stalePkgFile} {
+		if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
+			t.Fatalf("expected stale file %s to be removed, stat err = %v", stalePath, err)
+		}
+	}
+
+	expectedDirs := []string{
+		workDir,
+		filepath.Join(pkgRepoDir, "All"),
+		filepath.Join(repoDir, "dist"),
+	}
+	for _, dir := range expectedDirs {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatalf("stat %s: %v", dir, err)
+		}
+
+		if !info.IsDir() {
+			t.Fatalf("%s is not a directory", dir)
+		}
+	}
+}
+
 func Test_saveState(t *testing.T) {
 	t.Run(
 		"writes version and revision to separate files",

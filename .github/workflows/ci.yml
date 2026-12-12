@@ -82,9 +82,6 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.package.outputs.version }}
-      REVISION: ${{ needs.package.outputs.revision }}
-      SOURCE_COMMIT: ${{ needs.package.outputs.source_commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -101,10 +98,6 @@ jobs:
           name: pkg-build
           path: _artifact
 
-      - name: Build the publisher
-        working-directory: builder
-        run: go build -trimpath -buildvcs=false -o "${GITHUB_WORKSPACE}/dist/cloudflared-builder" .
-
       - name: Preview-publish round-trip to R2
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        run: dist/cloudflared-builder -version "${VERSION}" -source-commit "${SOURCE_COMMIT}" -revision "${REVISION}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir _artifact -preview -preview-prefix "previews/pr-${{ github.event.pull_request.number }}" publish
+        working-directory: builder
+        run: go run . -version "${{ needs.package.outputs.version }}" -source-commit "${{ needs.package.outputs.source_commit }}" -revision "${{ needs.package.outputs.revision }}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir "${GITHUB_WORKSPACE}/_artifact" -preview -preview-prefix "previews/pr-${{ github.event.pull_request.number }}" publish

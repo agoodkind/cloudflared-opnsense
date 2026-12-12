@@ -4,13 +4,14 @@
 //
 // Subcommands:
 //
-//	check    Report latest GitHub version vs last-built version and exit 0
-//	         if a build is needed, 1 if already up-to-date.
-//	build    Clone cloudflared at <version>, apply declared patches, compile.
-//	package  Create pkg(8) packages for the binary and the OPNsense plugin.
-//	repo     Re-generate the pkg repository index (packagesite.*).
-//	publish  Commit updated metadata and push; optionally create GitHub release.
-//	run      check → build → package → repo → publish (one-shot pipeline).
+//	check          Report latest GitHub version vs last-built version and exit 0
+//	               if a build is needed, 1 if already up-to-date.
+//	build          Clone cloudflared at <version>, apply declared patches, compile.
+//	build-packages Prepare directories, build configd and cloudflared, test, and package.
+//	package        Create pkg(8) packages for the binary and the OPNsense plugin.
+//	repo           Re-generate the pkg repository index (packagesite.*).
+//	publish        Commit updated metadata and push; optionally create GitHub release.
+//	run            check → build → package → repo → publish (one-shot pipeline).
 //
 // Flags common to all commands:
 //
@@ -26,6 +27,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -33,7 +35,8 @@ import (
 // ---- state files -----------------------------------------------------------
 
 const (
-	pluginName = "os-cloudflared"
+	pluginName     = "os-cloudflared"
+	goToolchainEnv = "GOTOOLCHAIN"
 )
 
 var (
@@ -53,13 +56,14 @@ var (
 type command string
 
 const (
-	commandCheck   command = "check"
-	commandPlan    command = "plan"
-	commandBuild   command = "build"
-	commandPackage command = "package"
-	commandRepo    command = "repo"
-	commandPublish command = "publish"
-	commandRun     command = "run"
+	commandCheck         command = "check"
+	commandPlan          command = "plan"
+	commandBuild         command = "build"
+	commandBuildPackages command = "build-packages"
+	commandPackage       command = "package"
+	commandRepo          command = "repo"
+	commandPublish       command = "publish"
+	commandRun           command = "run"
 )
 
 func main() {
@@ -132,6 +136,8 @@ func main() {
 		err = cmdPlan(cfg)
 	case commandBuild:
 		err = cmdBuild(cfg)
+	case commandBuildPackages:
+		err = cmdBuildPackages(cfg)
 	case commandPackage:
 		err = cmdPackage(cfg)
 	case commandRepo:
@@ -168,7 +174,7 @@ func printUsage() {
 		os.Stderr,
 		"usage: cloudflared-builder [-force] [-version v] [-source-commit sha] [-revision n] [-repo-dir d]"+
 			" [-check-only] [-release-only] [-preview] [-preview-prefix p]"+
-			" <check|plan|build|package|repo|publish|run>",
+			" <check|plan|build|build-packages|package|repo|publish|run>",
 	)
 }
 
@@ -299,6 +305,106 @@ func cmdBuild(cfg *config) error {
 	}
 
 	return buildCloudflared(v, cfg.sourceCommit, cfg.repoDir)
+}
+
+func cmdBuildPackages(cfg *config) error {
+	slog.Info(
+		"building FreeBSD packages",
+		"repo_dir",
+		cfg.repoDir,
+		"work_dir",
+		workDir,
+		"pkg_repo_dir",
+		pkgRepoDir,
+	)
+
+	if err := os.Setenv(goToolchainEnv, runtime.Version()); err != nil {
+		slog.Error("set go toolchain failed", "err", err)
+		return fmt.Errorf("set %s: %w", goToolchainEnv, err)
+	}
+
+	if err := runCmd(
+		"",
+		"git",
+		"config",
+		"--global",
+		"--add",
+		"safe.directory",
+		cfg.repoDir,
+	); err != nil {
+		return err
+	}
+
+	if err := prepareBuildPackageDirs(cfg.repoDir); err != nil {
+		return err
+	}
+
+	if err := runCmd(
+		cfg.repoDir,
+		"go",
+		"build",
+		"-trimpath",
+		"-buildvcs=false",
+		"-o",
+		filepath.Join(cfg.repoDir, "dist", "cloudflared-configd"),
+		"./cmd/cloudflared-configd",
+	); err != nil {
+		return err
+	}
+
+	if err := cmdBuild(cfg); err != nil {
+		return err
+	}
+
+	if err := runCmd(
+		filepath.Join(workDir, "cloudflared"),
+		"go",
+		"test",
+		"-count=1",
+		"-v",
+		"./diagnostic/...",
+	); err != nil {
+		return err
+	}
+
+	if err := cmdPackage(cfg); err != nil {
+		return err
+	}
+
+	return cmdRepo(cfg)
+}
+
+func prepareBuildPackageDirs(repoDir string) error {
+	slog.Info(
+		"preparing build package directories",
+		"repo_dir",
+		repoDir,
+		"work_dir",
+		workDir,
+		"pkg_repo_dir",
+		pkgRepoDir,
+	)
+
+	for _, dir := range []string{workDir, pkgRepoDir} {
+		if err := os.RemoveAll(dir); err != nil {
+			slog.Error("remove build dir failed", "err", err, "path", dir)
+			return fmt.Errorf("remove %s: %w", dir, err)
+		}
+	}
+
+	dirs := []string{
+		workDir,
+		filepath.Join(pkgRepoDir, "All"),
+		filepath.Join(repoDir, "dist"),
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			slog.Error("create build dir failed", "err", err, "path", dir)
+			return fmt.Errorf("mkdir %s: %w", dir, err)
+		}
+	}
+
+	return nil
 }
 
 func cmdPackage(cfg *config) error {

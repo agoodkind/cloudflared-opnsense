@@ -8,11 +8,6 @@ on:
         required: false
         type: string
         default: ""
-      release_only:
-        description: "Publish download-only packages for an explicit version"
-        required: false
-        type: boolean
-        default: false
     outputs:
       version:
         description: "Planned cloudflared version"
@@ -46,9 +41,7 @@ jobs:
         working-directory: builder
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_VERSION: ${{ inputs.version }}
-          RELEASE_ONLY: ${{ inputs.release_only }}
-        run: go run . -repo-dir "${GITHUB_WORKSPACE}" -version "${REQUESTED_VERSION}" -release-only="${RELEASE_ONLY}" plan
+        run: go run . -repo-dir "${GITHUB_WORKSPACE}" -version "${{ inputs.version }}" -release-only="${{ inputs.version != '' }}" plan
 
   build:
     needs: [check]
@@ -64,7 +57,7 @@ jobs:
           prepare: |
             pkg upgrade -y
             pkg install -y go gmake git
-          run: sh scripts/build-freebsd-packages.sh "${{ needs.check.outputs.version }}" "${{ needs.check.outputs.revision }}" "${{ needs.check.outputs.source_commit }}"
+          run: GOTOOLCHAIN=auto go run -C builder -buildvcs=false . -version "${{ needs.check.outputs.version }}" -revision "${{ needs.check.outputs.revision }}" -source-commit "${{ needs.check.outputs.source_commit }}" -repo-dir "$PWD" -work-dir "$PWD/.cache/cf-build" -pkg-repo-dir "$PWD/pkg-repo-build" build-packages
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
