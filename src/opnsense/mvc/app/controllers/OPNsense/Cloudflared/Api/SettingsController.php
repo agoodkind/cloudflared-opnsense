@@ -23,10 +23,15 @@ class SettingsController extends ApiMutableModelControllerBase
             try {
                 $model = $this->getModel();
                 $payload = $this->request->getPost('general');
-                if ($payload !== null) {
+                if (is_array($payload)) {
+                    foreach (['token', 'account_tag', 'tunnel_id', 'tunnel_secret'] as $field) {
+                        if (isset($payload[$field]) && is_string($payload[$field])) {
+                            $payload[$field] = trim($payload[$field]);
+                        }
+                    }
                     $model->general->setNodes($payload);
                 }
-                $result = $this->validate();
+                $result = $this->validate($model->general, 'general');
                 if (($result['result'] ?? null) === '') {
                     return $this->save(false, true);
                 }
