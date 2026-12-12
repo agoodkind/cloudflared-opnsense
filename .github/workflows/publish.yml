@@ -6,12 +6,6 @@ on:
       - main
   schedule:
     - cron: "0 */6 * * *"
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Cloudflare version to publish as download-only packages (leave blank for latest)"
-        required: false
-        type: string
 
 concurrency:
   group: cloudflared-opnsense-release
@@ -25,8 +19,6 @@ jobs:
     uses: ./.github/workflows/_build-packages.yml
     permissions:
       contents: read
-    with:
-      version: ${{ inputs.version }}
 
   publish:
     needs: [package]
@@ -53,4 +45,4 @@ jobs:
 
       - name: Publish packages
         working-directory: builder
-        run: go run . -version "${{ needs.package.outputs.version }}" -source-commit "${{ needs.package.outputs.source_commit }}" -revision "${{ needs.package.outputs.revision }}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir "${GITHUB_WORKSPACE}/_artifact" -release-only="${{ inputs.version != '' }}" publish
+        run: go run . -version "${{ needs.package.outputs.version }}" -source-commit "${{ needs.package.outputs.source_commit }}" -revision "${{ needs.package.outputs.revision }}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir "${GITHUB_WORKSPACE}/_artifact" publish

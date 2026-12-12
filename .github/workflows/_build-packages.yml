@@ -2,12 +2,6 @@ name: Build FreeBSD packages
 
 on:
   workflow_call:
-    inputs:
-      version:
-        description: "Cloudflare version to publish as download-only packages (leave blank for latest)"
-        required: false
-        type: string
-        default: ""
     outputs:
       version:
         description: "Planned cloudflared version"
@@ -41,7 +35,7 @@ jobs:
         working-directory: builder
         env:
           GH_TOKEN: ${{ github.token }}
-        run: go run . -repo-dir "${GITHUB_WORKSPACE}" -version "${{ inputs.version }}" -release-only="${{ inputs.version != '' }}" plan
+        run: go run . -repo-dir "${GITHUB_WORKSPACE}" plan
 
   build:
     needs: [check]
