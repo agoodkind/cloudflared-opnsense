@@ -328,6 +328,17 @@ func cmdPlan(cfg *config) error {
 
 	rev := highest + 1
 
+	plan := buildPlan{
+		Version:      v,
+		Revision:     rev,
+		SourceCommit: release.Commit,
+	}
+
+	err = writeBuildPlan(buildPlanPath(cfg.repoDir), plan)
+	if err != nil {
+		return err
+	}
+
 	writeGitHubOutput("version", v)
 	writeGitHubOutput("revision", strconv.Itoa(rev))
 	writeGitHubOutput("source_commit", release.Commit)

@@ -22,27 +22,7 @@ jobs:
 
   publish:
     needs: [package]
-    runs-on: ubuntu-latest
-    env:
-      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          token: ${{ github.token }}
-          fetch-depth: 0
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: builder/go.mod
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: pkg-build
-          path: _artifact
-
-      - name: Publish packages
-        working-directory: builder
-        run: go run . -version "${{ needs.package.outputs.version }}" -source-commit "${{ needs.package.outputs.source_commit }}" -revision "${{ needs.package.outputs.revision }}" -repo-dir "${GITHUB_WORKSPACE}" -pkg-repo-dir "${GITHUB_WORKSPACE}/_artifact" publish
+    uses: ./.github/workflows/_publish-packages.yml
+    permissions:
+      contents: write
+    secrets: inherit

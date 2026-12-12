@@ -2,16 +2,6 @@ name: Build FreeBSD packages
 
 on:
   workflow_call:
-    outputs:
-      version:
-        description: "Planned cloudflared version"
-        value: ${{ jobs.check.outputs.version }}
-      revision:
-        description: "Planned FreeBSD package revision"
-        value: ${{ jobs.check.outputs.revision }}
-      source_commit:
-        description: "Planned cloudflared source commit"
-        value: ${{ jobs.check.outputs.source_commit }}
 
 permissions:
   contents: read
@@ -19,10 +9,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.check.outputs.version }}
-      revision: ${{ steps.check.outputs.revision }}
-      source_commit: ${{ steps.check.outputs.source_commit }}
     steps:
       - uses: actions/checkout@v7
 
@@ -35,7 +21,13 @@ jobs:
         working-directory: builder
         env:
           GH_TOKEN: ${{ github.token }}
-        run: go run . -repo-dir "${GITHUB_WORKSPACE}" plan
+        run: go run . plan
+
+      - name: Upload build plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkg-plan
+          path: build-plan.json
 
   build:
     needs: [check]
@@ -43,13 +35,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-plan
+
       - name: Build in FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
           prepare: |
             pkg upgrade -y
             pkg install -y go gmake git
-          run: GOTOOLCHAIN=auto go run -C builder -buildvcs=false . -version "${{ needs.check.outputs.version }}" -revision "${{ needs.check.outputs.revision }}" -source-commit "${{ needs.check.outputs.source_commit }}" -repo-dir "$PWD" -work-dir "$PWD/.cache/cf-build" -pkg-repo-dir "$PWD/pkg-repo-build" build-packages
+          run: GOTOOLCHAIN=auto go run -C builder -buildvcs=false . build-packages
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7

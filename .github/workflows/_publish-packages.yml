@@ -1,0 +1,46 @@
+name: Publish FreeBSD packages
+
+on:
+  workflow_call:
+    inputs:
+      preview_prefix:
+        description: "Optional R2 key prefix for preview round-trip uploads"
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ github.token }}
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: builder/go.mod
+
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-plan
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-build
+          path: pkg-repo-build
+
+      - name: Publish packages
+        working-directory: builder
+        run: >-
+          go run .
+          -preview=${{ inputs.preview_prefix != '' }}
+          -preview-prefix "${{ inputs.preview_prefix }}"
+          publish

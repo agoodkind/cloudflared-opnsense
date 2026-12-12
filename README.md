@@ -109,3 +109,5 @@ stored in this repository. Check its configured URL there before querying
   publishes releases to Cloudflare R2 and GitHub Releases.
 - `.github/workflows/_build-packages.yml` plans package versions and builds the
   FreeBSD packages and repository metadata in a FreeBSD VM.
+- `.github/workflows/_publish-packages.yml` verifies build provenance and
+  publishes built packages to Cloudflare R2 and GitHub Releases.
